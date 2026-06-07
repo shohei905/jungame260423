@@ -335,7 +335,6 @@
                 サークルカウント<br><span class="text-[var(--accent)] text-5xl">ゲーム</span>
             </h1>
 
-            <!-- テーマ選択UI -->
             <div class="mb-8 w-full">
                 <p class="text-[12px] text-[var(--text-muted)] font-bold mb-3 uppercase tracking-widest text-center transition-colors">テーマカラーを選ぼう！</p>
                 <div class="flex justify-center gap-3">
@@ -346,8 +345,8 @@
                 </div>
             </div>
             
-            <button onclick="startGame()" class="btn-shine w-full bg-[var(--primary)] text-white py-5 rounded-3xl font-black text-2xl shadow-xl active:scale-95 transition-transform mb-4">
-                チャレンジスタート
+            <button id="start-btn" disabled onclick="startGame()" class="btn-shine w-full bg-[var(--primary)] text-white py-5 rounded-3xl font-black text-2xl shadow-xl active:scale-95 transition-transform mb-4 opacity-50 cursor-not-allowed">
+                通信中...
             </button>
 
             <button onclick="showLog()" class="w-full bg-[var(--panel-bg)] text-[var(--text-muted)] py-3 rounded-2xl font-bold text-lg border border-[var(--border-color)] shadow-sm active:scale-95 transition">
@@ -365,7 +364,7 @@
                 </div>
                 <div class="text-right">
                     <div class="text-[10px] text-[var(--text-muted)] font-bold uppercase tracking-wider">最高コンボ</div>
-                    <div id="best-combo" class="text-xl font-bold text-amber-500 leading-none drop-shadow-sm">0</div>
+                    <div id="best-combo" class="textxl font-bold text-amber-500 leading-none drop-shadow-sm">0</div>
                 </div>
             </div>
             <div class="space-y-1">
@@ -422,7 +421,6 @@
         </div>
     </div>
 
-    <!-- ダブルアップチャレンジ画面 -->
     <div id="double-up-screen" class="screen items-center justify-center p-8 bg-[var(--bg-main)] bg-opacity-95">
         <div class="text-center w-full">
             <p class="text-red-600 font-black text-2xl sm:text-3xl mb-4 animate-bounce tracking-tighter">準備はいいか！塚田淳！</p>
@@ -444,7 +442,6 @@
                 <button onclick="declineDoubleUp()" class="w-full bg-[var(--panel-bg)] border border-[var(--border-color)] text-[var(--text-muted)] py-3 rounded-2xl font-bold text-lg shadow-sm active:scale-95 transition">やめておく (確定)</button>
             </div>
 
-            <!-- ルーレット・結果表示エリア -->
             <div id="double-up-presentation" class="hidden w-full max-w-sm mx-auto presentation-area mt-4">
                 <div id="double-up-roulette" class="hidden w-full flex-col items-center justify-center">
                     <p id="roulette-status-text" class="text-[var(--text-muted)] font-bold mb-4 animate-pulse text-lg">抽選中...</p>
@@ -474,7 +471,6 @@
         <button onclick="backToStart()" class="w-full max-w-xs bg-[var(--primary)] py-5 rounded-3xl font-black text-xl text-white shadow-xl active:scale-95 transition">タイトルに戻る</button>
     </div>
 
-    <!-- ログ画面 -->
     <div id="log-screen" class="screen items-center justify-center p-6 bg-[var(--bg-main)]">
         <div class="admin-hitbox admin-hitbox-left" onclick="handleAdminTap('left')"></div>
         <div class="admin-hitbox admin-hitbox-right" onclick="handleAdminTap('right')"></div>
@@ -497,10 +493,21 @@
         </div>
     </div>
 
+    <div id="load-confirm-modal" style="display: none;" class="fixed inset-0 bg-black/80 z-[200] items-center justify-center p-4">
+        <div class="bg-slate-800 p-6 rounded-2xl w-full max-w-sm text-center border border-blue-500/50 shadow-2xl">
+            <h3 class="text-xl font-black text-blue-500 mb-4">セーブデータ発見</h3>
+            <p class="mb-6 font-bold text-white text-sm">中断されたデータがあります。<br>続きから再開しますか？<br><span class="text-slate-400 text-xs mt-2 block">スコア: <span id="load-score-text" class="text-xl text-white"></span></span></p>
+            <div class="flex gap-4">
+                <button onclick="startNewGame()" class="flex-1 py-3 bg-slate-600 text-white rounded-xl font-bold active:scale-95 transition">最初から</button>
+                <button onclick="resumeGame()" class="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-600/20 active:scale-95 transition">続きから</button>
+            </div>
+        </div>
+    </div>
+
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp, getDocs, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp, getDocs, deleteDoc, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const firebaseConfig = {
           apiKey: "AIzaSyD9TtJvfUILwBzsDjXAlZBH5R5Khp1pRzA",
@@ -515,61 +522,117 @@
         let db, auth;
         const appId = 'atsushi-5000-challenge-final'; 
         let currentUser = null;
+        let savedData = null;
+        let saveTimeout = null;
         
+        // ★修正: フライングスタート防止のためにボタンを有効化する関数
+        function enableStartButton() {
+            const btn = document.getElementById('start-btn');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = "チャレンジスタート";
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
         // 起動時のFirebase初期化処理
         async function initFirebase() {
             try {
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
                 db = getFirestore(app);
-                onAuthStateChanged(auth, (user) => { currentUser = user; });
+                onAuthStateChanged(auth, async (user) => { 
+                    currentUser = user; 
+                    if (user) {
+                        try {
+                            const saveDoc = doc(db, 'artifacts', appId, 'users', user.uid, 'saveData', 'current');
+                            const snap = await getDoc(saveDoc);
+                            if(snap.exists()) {
+                                savedData = snap.data();
+                            }
+                        } catch(e) { console.error("Load save data failed.", e); }
+                    }
+                    enableStartButton(); // ★ロード完了後にボタンを有効化
+                });
                 await signInAnonymously(auth);
             } catch (err) { 
                 console.error("Firebase init failed.", err); 
+                enableStartButton(); // ★エラー時も遊べるように有効化
             }
         }
         initFirebase();
+
+        // オートセーブ関数 (1秒のデバウンス処理付き)
+        function saveProgress() {
+            if (!db || !currentUser) return;
+            if (saveTimeout) clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(async () => {
+                try {
+                    const saveDoc = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'saveData', 'current');
+                    await setDoc(saveDoc, {
+                        score: score,
+                        combo: combo,
+                        maxCombo: maxCombo,
+                        timestamp: serverTimestamp()
+                    });
+                } catch(e) { console.error("Save failed", e); }
+            }, 1000); 
+        }
+
+        // セーブデータ消去関数 (クリア時などに使用)
+        function clearSaveData() {
+            savedData = null;
+            // ★修正: ゾンビセーブバグ対策（待機中のセーブをキャンセル）
+            if (saveTimeout) {
+                clearTimeout(saveTimeout);
+                saveTimeout = null;
+            }
+            if (db && currentUser) {
+                const saveDoc = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'saveData', 'current');
+                deleteDoc(saveDoc).catch(e => console.error(e));
+            }
+        }
 
         // === テーマ定義 ===
         const THEMES = {
             standard: {
                 colors: ['#FF6B6B', '#4D96FF', '#6BCB77', '#FFD93D', '#917FB3', '#FF87CA', '#00D7FF'],
-                baseCombo: { c: '#3b82f6', s: '#1d4ed8' }, // Blue
+                baseCombo: { c: '#3b82f6', s: '#1d4ed8' },
                 comboStages: [
-                    { limit: 40, c: '#ef4444', s: '#b91c1c' }, // Red
-                    { limit: 30, c: '#f97316', s: '#c2410c' }, // Orange
-                    { limit: 20, c: '#eab308', s: '#a16207' }, // Yellow
-                    { limit: 10, c: '#60a5fa', s: '#2563eb' }  // Light Blue
+                    { limit: 40, c: '#ef4444', s: '#b91c1c' },
+                    { limit: 30, c: '#f97316', s: '#c2410c' },
+                    { limit: 20, c: '#eab308', s: '#a16207' },
+                    { limit: 10, c: '#60a5fa', s: '#2563eb' }
                 ]
             },
             cyber: {
                 colors: ['#FF00FF', '#00FFFF', '#39FF14', '#9D00FF', '#FF007F', '#00FF9D'],
-                baseCombo: { c: '#d946ef', s: '#a21caf' }, // Fuchsia
+                baseCombo: { c: '#d946ef', s: '#a21caf' },
                 comboStages: [
-                    { limit: 40, c: '#22d3ee', s: '#0e7490' }, // Cyan
-                    { limit: 30, c: '#3b82f6', s: '#1d4ed8' }, // Blue
-                    { limit: 20, c: '#8b5cf6', s: '#5b21b6' }, // Violet
-                    { limit: 10, c: '#e879f9', s: '#c026d3' }  // Light Fuchsia
+                    { limit: 40, c: '#22d3ee', s: '#0e7490' },
+                    { limit: 30, c: '#3b82f6', s: '#1d4ed8' },
+                    { limit: 20, c: '#8b5cf6', s: '#5b21b6' },
+                    { limit: 10, c: '#e879f9', s: '#c026d3' }
                 ]
             },
             magma: {
                 colors: ['#FF0000', '#FF4500', '#FF8C00', '#FFD700', '#8B0000', '#DC143C'],
-                baseCombo: { c: '#ef4444', s: '#b91c1c' }, // Red
+                baseCombo: { c: '#ef4444', s: '#b91c1c' },
                 comboStages: [
-                    { limit: 40, c: '#fef08a', s: '#ca8a04' }, // Yellow
-                    { limit: 30, c: '#fde047', s: '#a16207' }, // Darker Yellow
-                    { limit: 20, c: '#fb923c', s: '#c2410c' }, // Orange
-                    { limit: 10, c: '#f87171', s: '#dc2626' }  // Light Red
+                    { limit: 40, c: '#fef08a', s: '#ca8a04' },
+                    { limit: 30, c: '#fde047', s: '#a16207' },
+                    { limit: 20, c: '#fb923c', s: '#c2410c' },
+                    { limit: 10, c: '#f87171', s: '#dc2626' }
                 ]
             },
             light: {
                 colors: ['#FFB3BA', '#FFDFBA', '#FFFFBA', '#BAFFC9', '#BAE1FF', '#E8BAFF', '#A0E8AF'],
-                baseCombo: { c: '#0ea5e9', s: '#0369a1' }, // Sky
+                baseCombo: { c: '#0ea5e9', s: '#0369a1' },
                 comboStages: [
-                    { limit: 40, c: '#e11d48', s: '#9f1239' }, // Rose
-                    { limit: 30, c: '#8b5cf6', s: '#5b21b6' }, // Violet
-                    { limit: 20, c: '#10b981', s: '#047857' }, // Emerald
-                    { limit: 10, c: '#3b82f6', s: '#1d4ed8' }  // Blue
+                    { limit: 40, c: '#e11d48', s: '#9f1239' },
+                    { limit: 30, c: '#8b5cf6', s: '#5b21b6' },
+                    { limit: 20, c: '#10b981', s: '#047857' },
+                    { limit: 10, c: '#3b82f6', s: '#1d4ed8' }
                 ]
             }
         };
@@ -578,7 +641,6 @@
         let currentComboColor = THEMES[currentTheme].baseCombo.c;
         let currentShadowColor = THEMES[currentTheme].baseCombo.s;
 
-        // 本番用目標スコア
         const TARGET = 5000;
         let score = 0, combo = 0, maxCombo = 0, circles = [], count = 0, anim, isStarted = false, chestValues = [];
         let isChestOpened = false;
@@ -734,8 +796,11 @@
                 parent.appendChild(this.el);
             }
             update() {
-                this.x += this.dx; this.y += this.dy;
                 const w = this.parent.clientWidth, h = this.parent.clientHeight;
+                // ★修正: 座標崩壊対策（親要素が非表示の時は処理をスキップ）
+                if (w === 0 || h === 0) return;
+
+                this.x += this.dx; this.y += this.dy;
                 if (this.x <= 0) { this.x = 0; this.dx = Math.abs(this.dx); }
                 else if (this.x + this.size >= w) { this.x = w - this.size; this.dx = -Math.abs(this.dx); }
                 if (this.y <= 0) { this.y = 0; this.dy = Math.abs(this.dy); }
@@ -744,11 +809,41 @@
             }
         }
 
-        window.startGame = () => {
+        function realStartGame(isResume) {
+            document.getElementById('load-confirm-modal').style.display = 'none';
             initAudio(); isStarted = true;
             document.getElementById('start-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
-            resetGameData(); initCircles(); if (!anim) loop();
+            
+            if (isResume && savedData) {
+                score = savedData.score || 0;
+                combo = savedData.combo || 0;
+                maxCombo = savedData.maxCombo || 0;
+                updateUI();
+                updateComboEffect();
+            } else {
+                resetGameData();
+            }
+            
+            initCircles(); if (!anim) loop();
+        }
+
+        window.startGame = () => {
+            if (savedData && savedData.score > 0) {
+                document.getElementById('load-score-text').innerText = savedData.score.toLocaleString();
+                document.getElementById('load-confirm-modal').style.display = 'flex';
+            } else {
+                realStartGame(false);
+            }
+        };
+
+        window.startNewGame = () => {
+            clearSaveData();
+            realStartGame(false);
+        };
+
+        window.resumeGame = () => {
+            realStartGame(true);
         };
 
         let unsubscribeLogs = null;
@@ -841,8 +936,10 @@
                 playSound('correct');
                 score++; combo++; if (combo > maxCombo) maxCombo = combo;
                 updateComboEffect(); showFeedback('○', 'text-[var(--accent)]'); updateUI();
+                saveProgress();
                 if (score >= TARGET) { 
                     isStarted = false; 
+                    clearSaveData();
                     setTimeout(prepareTreasure, 500); 
                     return; 
                 }
@@ -850,6 +947,7 @@
                 playSound('wrong');
                 score = Math.max(0, score - 1); combo = 0;
                 resetComboEffect();
+                saveProgress();
                 if (navigator.vibrate) navigator.vibrate([100, 50, 100]); 
                 showFeedback('×', 'text-rose-500'); updateUI();
 
@@ -931,7 +1029,6 @@
             isStarted = false; isChestOpened = false;
             document.getElementById('game-screen').classList.remove('active');
             
-            // 宝箱UIのリセット
             const chests = document.querySelectorAll('.chest');
             const labels = ['宝箱 A', '宝箱 B', '宝箱 C'];
             chests.forEach((chest, index) => {
@@ -959,7 +1056,6 @@
             playSound('treasure');
             currentReward = chestValues[index];
             
-            // 選んだ宝箱を強調し、他を暗くする演出を追加
             const chests = document.querySelectorAll('.chest');
             chests.forEach((chest, i) => {
                 if (i === index) {
@@ -973,7 +1069,6 @@
 
             document.getElementById('treasure-msg').innerText = "運命の扉が開かれた...！";
 
-            // 演出のため1.5秒待機してから遷移
             setTimeout(() => {
                 doubleUpCount = 0;
                 
@@ -1099,8 +1194,8 @@
                                 finishGame();
                             }
                         }, 300);
-                    }, 1200); // 待ち時間を少し短縮
-                }, 1000); // 待ち時間を少し短縮
+                    }, 1200); 
+                }, 1000); 
             } else {
                 playSound('wrong');
                 currentReward = 0;
@@ -1116,8 +1211,8 @@
                     setTimeout(() => {
                         resEl.classList.add('opacity-0');
                         setTimeout(() => finishGame(), 300);
-                    }, 1200); // 待ち時間を少し短縮
-                }, 1000); // 待ち時間を少し短縮
+                    }, 1200); 
+                }, 1000); 
             }
         }
 
